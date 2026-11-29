@@ -1,180 +1,30 @@
 import { db, removeTaskIdsFromDailySelections } from '../db/database';
 import type { Task } from '../types';
-import { isTaskId } from '../utils/taskId';
 import { timestampMs } from '../utils/timestamp';
-import { normalizeSubTasks } from '../utils/subTasks';
 import type { TasksRow } from './database.types';
 import { assertSupabaseConfigured, supabase } from './supabase';
 import { hasSameTaskContent, planSyncMerge } from './syncMerge';
 import { isCompleteTaskRow } from './taskRow';
+import { assertSyncOwnership, bindSyncOwner, SyncAccountConflictError } from './sync/ownership';
+import { fetchRemoteRows, pullRemoteRow, pushRemoteRows } from './sync/remote';
+import { resetSyncStatus, setSyncStatus } from './sync/syncStatus';
+import { rowToTask } from './sync/taskRowMap';
+
+// 兼容既有导入路径：公共 API 仍统一从 lib/sync 出口
+export { taskToRow, rowToTask } from './sync/taskRowMap';
+export { getBoundSyncUserId, SyncAccountConflictError } from './sync/ownership';
+export { getSyncStatus, subscribeSyncStatus, type SyncStatus } from './sync/syncStatus';
 
 /**
  * 云端同步引擎：本地优先 + 按 updatedAt 最后写入胜（LWW）。
  * Dexie 始终是 UI 数据源；Supabase 是云端副本。删除通过墓碑跨设备传播。
+ *
+ * 模块分层（本文件只做「编排 + 推送队列 + 全量同步 + Realtime 生命周期」）：
+ * - sync/taskRowMap.ts：Task <-> TasksRow 纯映射
+ * - sync/ownership.ts：本机工作区账号归属判定
+ * - sync/syncStatus.ts：同步状态 store
+ * - sync/remote.ts：Supabase 直接读写
  */
-
-// ---------------------------------------------------------------------------
-// Task（camelCase，本地）<-> TasksRow（snake_case，云端）映射
-// ---------------------------------------------------------------------------
-
-export function taskToRow(task: Task, userId: string): TasksRow {
-  return {
-    id: task.id,
-    user_id: userId,
-    title: task.title,
-    type: task.type,
-    course: task.course,
-    deadline: task.deadline,
-    estimated_hours: task.estimatedHours,
-    actual_hours: task.actualHours ?? null,
-    priority: task.priority,
-    status: task.status,
-    created_at: task.createdAt,
-    completed_at: task.completedAt ?? null,
-    sub_tasks: task.subTasks ?? [],
-    updated_at: task.updatedAt,
-    deleted: task.deleted ?? false,
-  };
-}
-
-export function rowToTask(row: TasksRow): Task {
-  return {
-    id: row.id,
-    title: row.title,
-    type: row.type,
-    course: row.course,
-    deadline: row.deadline,
-    estimatedHours: row.estimated_hours,
-    ...(row.actual_hours !== null ? { actualHours: row.actual_hours } : {}),
-    priority: row.priority,
-    status: row.status,
-    createdAt: row.created_at,
-    ...(row.completed_at !== null ? { completedAt: row.completed_at } : {}),
-    subTasks: normalizeSubTasks(row.sub_tasks),
-    updatedAt: row.updated_at,
-    ...(row.deleted ? { deleted: true } : {}),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 本机数据归属：一个浏览器工作区只绑定一个云账号，换账号必须显式确认
-// ---------------------------------------------------------------------------
-
-const SYNC_OWNER_KEY = 'ddl-sync-owner';
-let memoryOwner: string | null = null;
-
-/** 读取当前工作区已绑定的账号；兼容 localStorage 不可用的隐私模式。 */
-export function getBoundSyncUserId(): string | null {
-  try {
-    return localStorage.getItem(SYNC_OWNER_KEY) ?? memoryOwner;
-  } catch {
-    return memoryOwner;
-  }
-}
-
-function bindSyncOwner(userId: string): void {
-  memoryOwner = userId;
-  try {
-    localStorage.setItem(SYNC_OWNER_KEY, userId);
-  } catch {
-    // 隐私模式下仅本次会话有效；跨账号保护仍依赖内存值。
-  }
-}
-
-/** 本机数据已属于其他账号时抛出，UI 据此要求用户明确选择是否复制并切换。 */
-export class SyncAccountConflictError extends Error {
-  readonly boundUserId: string | null;
-
-  constructor(boundUserId: string | null) {
-    super('本机数据已绑定其他账号，为避免串号已停止同步');
-    this.name = 'SyncAccountConflictError';
-    this.boundUserId = boundUserId;
-  }
-}
-
-function assertSyncOwnership(userId: string): void {
-  const boundUserId = getBoundSyncUserId();
-  if (boundUserId !== null && boundUserId !== userId) {
-    throw new SyncAccountConflictError(boundUserId);
-  }
-  if (boundUserId === null) bindSyncOwner(userId);
-}
-
-/**
- * 用户确认后把当前工作区复制到新账号：重新生成任务 ID，避免与旧账号云端主键冲突。
- * 只复制可见任务；旧账号云端数据不变，本机旧墓碑被清理。
- */
-export async function mergeLocalWorkspaceIntoAccount(userId: string): Promise<number> {
-  const now = new Date().toISOString();
-  const changed: Task[] = [];
-
-  // 队列里可能还留着「登录新账号后、用户确认复制前」产生的旧 ID 任务：
-  // 复制会重建全部主键，这些旧条目如果再被推上去就是一批重复任务，必须先清空。
-  clearPendingPushes();
-
-  await db.transaction('rw', db.tasks, db.dailySelections, async () => {
-    const tasks = (await db.tasks.toArray()).filter((task) => !task.deleted);
-    const idMap = new Map<string, string>();
-
-    for (const task of tasks) {
-      const nextId = crypto.randomUUID();
-      idMap.set(task.id, nextId);
-      changed.push({ ...task, id: nextId, updatedAt: now });
-    }
-
-    const selections = await db.dailySelections.toArray();
-    const nextSelections = selections
-      .map((selection) => {
-        const taskIds = Array.from(
-          new Set(
-            selection.taskIds
-              .map((id) => idMap.get(id))
-              .filter((id): id is string => id !== undefined),
-          ),
-        ).slice(0, 3);
-        return { date: selection.date, taskIds };
-      })
-      .filter((selection) => selection.taskIds.length > 0);
-
-    await db.tasks.clear();
-    if (changed.length > 0) await db.tasks.bulkPut(changed);
-    await db.dailySelections.clear();
-    if (nextSelections.length > 0) await db.dailySelections.bulkPut(nextSelections);
-  });
-
-  bindSyncOwner(userId);
-  for (const task of changed) queueTaskPush(task);
-  return changed.length;
-}
-
-// ---------------------------------------------------------------------------
-// 同步状态：模块级 store + useSyncExternalStore 订阅
-// ---------------------------------------------------------------------------
-
-export interface SyncStatus {
-  syncing: boolean;
-  lastSyncAt: string | null;
-  lastError: string | null;
-}
-
-let syncStatus: SyncStatus = { syncing: false, lastSyncAt: null, lastError: null };
-const statusListeners = new Set<() => void>();
-
-function setSyncStatus(patch: Partial<SyncStatus>): void {
-  syncStatus = { ...syncStatus, ...patch };
-  for (const listener of statusListeners) listener();
-}
-
-export function subscribeSyncStatus(listener: () => void): () => void {
-  statusListeners.add(listener);
-  return () => {
-    statusListeners.delete(listener);
-  };
-}
-
-export function getSyncStatus(): SyncStatus {
-  return syncStatus;
-}
 
 // ---------------------------------------------------------------------------
 // 当前用户、增量推送队列与全量同步生命周期
@@ -255,8 +105,7 @@ export function setCurrentSyncUser(userId: string | null): void {
   clearPendingPushes();
   stopRealtimeSubscription();
 
-  syncStatus = { syncing: false, lastSyncAt: null, lastError: null };
-  for (const listener of statusListeners) listener();
+  resetSyncStatus();
 }
 
 function schedulePushFlush(): void {
@@ -299,88 +148,6 @@ function discardObsoletePending(row: TasksRow): void {
   const pending = pendingPush.get(row.id);
   if (pending && timestampMs(pending.updatedAt) <= timestampMs(row.updated_at)) {
     pendingPush.delete(row.id);
-  }
-}
-
-const REMOTE_PAGE_SIZE = 500;
-const PUSH_BATCH_SIZE = 100;
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const batches: T[][] = [];
-  for (let index = 0; index < items.length; index += size) {
-    batches.push(items.slice(index, index + size));
-  }
-  return batches;
-}
-
-/** 拉取当前用户全部行；显式分页，避免 PostgREST 默认行数上限导致漏同步。 */
-async function fetchRemoteRows(userId: string, taskIds?: string[]): Promise<TasksRow[]> {
-  if (taskIds) {
-    const rows: TasksRow[] = [];
-    for (const ids of chunk(taskIds, PUSH_BATCH_SIZE)) {
-      const { data, error } = await supabase
-        .from('tasks')
-        .select('*')
-        .eq('user_id', userId)
-        .in('id', ids);
-      if (error) throw new Error(`拉取失败：${error.message}`);
-      rows.push(...((data ?? []) as TasksRow[]));
-    }
-    return rows;
-  }
-
-  const rows: TasksRow[] = [];
-  let from = 0;
-  while (true) {
-    const { data, error } = await supabase
-      .from('tasks')
-      .select('*')
-      .eq('user_id', userId)
-      .order('id', { ascending: true })
-      .range(from, from + REMOTE_PAGE_SIZE - 1);
-    if (error) throw new Error(`拉取失败：${error.message}`);
-
-    const page = (data ?? []) as TasksRow[];
-    if (page.length === 0) break;
-    rows.push(...page);
-    // 服务端可能配置了比请求更小的 max-rows；按实际返回量前进，避免漏页。
-    from += page.length;
-  }
-  return rows;
-}
-
-/**
- * 按 id 精确补拉单行。
- * Realtime 事件若只带部分列（REPLICA IDENTITY 非 full），用它换回完整版本，
- * 而不是把半行数据写进本地。
- */
-async function pullRemoteRow(userId: string, taskId: string): Promise<TasksRow | null> {
-  const { data, error } = await supabase
-    .from('tasks')
-    .select('*')
-    .eq('user_id', userId)
-    .eq('id', taskId)
-    .maybeSingle();
-
-  if (error) throw new Error(`补拉单条任务失败：${error.message}`);
-  return (data as TasksRow | null) ?? null;
-}
-
-/**
- * 通过数据库函数执行条件写：只有 incoming.updated_at 更新时才覆盖。
- * 客户端先读后写会输给竞态，原子条件写才能保证旧请求不会回滚新数据。
- */
-async function pushRemoteRows(userId: string, tasks: Task[]): Promise<void> {
-  const invalid = tasks.find((task) => !isTaskId(task.id));
-  if (invalid) {
-    throw new Error(`任务 ID 格式异常（${invalid.id}），请先导出备份再重新导入以修复数据`);
-  }
-
-  for (const batch of chunk(tasks, PUSH_BATCH_SIZE)) {
-    const { error } = await supabase.rpc('sync_tasks', {
-      p_rows: batch.map((task) => taskToRow(task, userId)),
-    });
-    if (error) throw new Error(`推送失败：${error.message}`);
   }
 }
 
@@ -595,4 +362,55 @@ export function subscribeTaskRealtime(userId: string): () => void {
   return () => {
     void supabase.removeChannel(channel);
   };
+}
+
+// ---------------------------------------------------------------------------
+// 换账号：复制本机工作区到新账号
+// ---------------------------------------------------------------------------
+
+/**
+ * 用户确认后把当前工作区复制到新账号：重新生成任务 ID，避免与旧账号云端主键冲突。
+ * 只复制可见任务；旧账号云端数据不变，本机旧墓碑被清理。
+ */
+export async function mergeLocalWorkspaceIntoAccount(userId: string): Promise<number> {
+  const now = new Date().toISOString();
+  const changed: Task[] = [];
+
+  // 队列里可能还留着「登录新账号后、用户确认复制前」产生的旧 ID 任务：
+  // 复制会重建全部主键，这些旧条目如果再被推上去就是一批重复任务，必须先清空。
+  clearPendingPushes();
+
+  await db.transaction('rw', db.tasks, db.dailySelections, async () => {
+    const tasks = (await db.tasks.toArray()).filter((task) => !task.deleted);
+    const idMap = new Map<string, string>();
+
+    for (const task of tasks) {
+      const nextId = crypto.randomUUID();
+      idMap.set(task.id, nextId);
+      changed.push({ ...task, id: nextId, updatedAt: now });
+    }
+
+    const selections = await db.dailySelections.toArray();
+    const nextSelections = selections
+      .map((selection) => {
+        const taskIds = Array.from(
+          new Set(
+            selection.taskIds
+              .map((id) => idMap.get(id))
+              .filter((id): id is string => id !== undefined),
+          ),
+        ).slice(0, 3);
+        return { date: selection.date, taskIds };
+      })
+      .filter((selection) => selection.taskIds.length > 0);
+
+    await db.tasks.clear();
+    if (changed.length > 0) await db.tasks.bulkPut(changed);
+    await db.dailySelections.clear();
+    if (nextSelections.length > 0) await db.dailySelections.bulkPut(nextSelections);
+  });
+
+  bindSyncOwner(userId);
+  for (const task of changed) queueTaskPush(task);
+  return changed.length;
 }

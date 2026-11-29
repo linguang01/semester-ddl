@@ -3,8 +3,8 @@ import { useDialog } from '../hooks/useDialog';
 import { isSupabaseConfigured } from '../lib/supabase';
 import type { UseAuthResult } from '../hooks/useAuth';
 import { describeError } from '../utils/error';
+import { SheetShell } from './SheetShell';
 import type { Notify } from './Toast';
-import { XIcon } from './icons';
 
 interface AuthSheetProps {
   auth: UseAuthResult;
@@ -75,109 +75,78 @@ export function AuthSheet({ auth, notify, onClose }: AuthSheetProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
-      <div
-        className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm dark:bg-black/60"
-        onClick={onClose}
-        role="presentation"
-      />
+    <SheetShell
+      title={mode === 'signup' ? '注册账号' : '登录账号'}
+      titleId="auth-title"
+      onClose={onClose}
+      dialogRef={dialogRef}
+      bottomSafeArea
+    >
+      {!isSupabaseConfigured() && (
+        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+          尚未配置 Supabase：请先在项目根目录 .env.local 里填入 VITE_SUPABASE_URL 和
+          VITE_SUPABASE_ANON_KEY，然后重启应用。
+        </p>
+      )}
 
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="auth-title"
-        tabIndex={-1}
-        className="sheet-enter relative w-full max-w-md rounded-t-2xl bg-white px-4 pt-3 shadow-2xl outline-none dark:bg-slate-900"
-        style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 20px))' }}
-      >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-200 dark:bg-slate-700" />
+      {pendingConfirmEmail && (
+        <p className="mt-3 rounded-lg bg-indigo-50 px-3 py-2 text-[11px] leading-relaxed text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+          注册成功！确认邮件已发送到 {pendingConfirmEmail}，请点击邮件中的确认链接后再登录。
+        </p>
+      )}
 
-        <div className="flex items-center justify-between">
-          <h2
-            id="auth-title"
-            className="text-base font-semibold text-slate-900 dark:text-slate-100"
-          >
-            {mode === 'signup' ? '注册账号' : '登录账号'}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800"
-          >
-            <XIcon className="h-5 w-5" />
-          </button>
-        </div>
+      <form className="mt-3" onSubmit={(event) => void handleSubmit(event)}>
+        <label className="block">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">邮箱</span>
+          <input
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@example.com"
+            autoComplete="email"
+            autoFocus
+            required
+            className={INPUT_CLASS}
+          />
+        </label>
 
-        {!isSupabaseConfigured() && (
-          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
-            尚未配置 Supabase：请先在项目根目录 .env.local 里填入 VITE_SUPABASE_URL 和
-            VITE_SUPABASE_ANON_KEY，然后重启应用。
-          </p>
-        )}
-
-        {pendingConfirmEmail && (
-          <p className="mt-3 rounded-lg bg-indigo-50 px-3 py-2 text-[11px] leading-relaxed text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
-            注册成功！确认邮件已发送到 {pendingConfirmEmail}，请点击邮件中的确认链接后再登录。
-          </p>
-        )}
-
-        <form className="mt-3" onSubmit={(event) => void handleSubmit(event)}>
-          <label className="block">
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">邮箱</span>
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              autoComplete="email"
-              autoFocus
-              required
-              className={INPUT_CLASS}
-            />
-          </label>
-
-          <label className="mt-3 block">
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              密码（至少 6 位）
-            </span>
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="••••••••"
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              minLength={6}
-              required
-              className={INPUT_CLASS}
-            />
-          </label>
-
-          <button
-            type="submit"
-            disabled={submitting || !isSupabaseConfigured()}
-            className="mt-4 flex h-12 w-full items-center justify-center rounded-xl bg-slate-900 text-sm font-medium text-white transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
-          >
-            {submitting ? '请稍候…' : mode === 'signup' ? '注册' : '登录'}
-          </button>
-        </form>
+        <label className="mt-3 block">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">密码（至少 6 位）</span>
+          <input
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="••••••••"
+            autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+            minLength={6}
+            required
+            className={INPUT_CLASS}
+          />
+        </label>
 
         <button
-          type="button"
-          onClick={() => {
-            setMode(mode === 'signup' ? 'signin' : 'signup');
-            setPendingConfirmEmail(null);
-          }}
-          className="mt-3 w-full py-2 text-center text-xs text-indigo-500 underline"
+          type="submit"
+          disabled={submitting || !isSupabaseConfigured()}
+          className="mt-4 flex h-12 w-full items-center justify-center rounded-xl bg-slate-900 text-sm font-medium text-white transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
         >
-          {mode === 'signup' ? '已有账号？去登录' : '没有账号？注册一个'}
+          {submitting ? '请稍候…' : mode === 'signup' ? '注册' : '登录'}
         </button>
+      </form>
 
-        <p className="mt-1 text-center text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
-          登录后本机任务会与云端自动同步；退出登录不会删除本机数据。
-        </p>
-      </div>
-    </div>
+      <button
+        type="button"
+        onClick={() => {
+          setMode(mode === 'signup' ? 'signin' : 'signup');
+          setPendingConfirmEmail(null);
+        }}
+        className="mt-3 w-full py-2 text-center text-xs text-indigo-500 underline"
+      >
+        {mode === 'signup' ? '已有账号？去登录' : '没有账号？注册一个'}
+      </button>
+
+      <p className="mt-1 text-center text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+        登录后本机任务会与云端自动同步；退出登录不会删除本机数据。
+      </p>
+    </SheetShell>
   );
 }

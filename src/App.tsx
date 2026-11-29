@@ -3,8 +3,6 @@ import dayjs from 'dayjs';
 import { AllTasksView } from './components/AllTasksView';
 import { BottomNav, type TabKey } from './components/BottomNav';
 import { EmptyState } from './components/EmptyState';
-import { TaskFormSheet } from './components/TaskFormSheet';
-import { SubTaskSheet } from './components/SubTaskSheet';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { FocusOverlay } from './components/FocusOverlay';
 import { TodayView } from './components/TodayView';
@@ -45,6 +43,13 @@ const SettingsSheet = lazy(() =>
 );
 const AuthSheet = lazy(() =>
   import('./components/AuthSheet').then((module) => ({ default: module.AuthSheet })),
+);
+// 表单/子任务弹层只在用户点击后打开，懒加载让首屏主包更小
+const TaskFormSheet = lazy(() =>
+  import('./components/TaskFormSheet').then((module) => ({ default: module.TaskFormSheet })),
+);
+const SubTaskSheet = lazy(() =>
+  import('./components/SubTaskSheet').then((module) => ({ default: module.SubTaskSheet })),
 );
 
 /** 各 tab 的头部标题与副标题（副标题依赖任务数/当天日期，用函数延迟计算） */
@@ -320,25 +325,29 @@ export default function App() {
       <BottomNav active={tab} onChange={setTab} onCreate={openCreate} />
 
       {sheet && (
-        <TaskFormSheet
-          task={sheet.mode === 'edit' ? sheet.task : null}
-          onClose={closeSheet}
-          onCreate={actions.handleCreate}
-          onUpdate={actions.handleUpdate}
-          onDelete={actions.handleDelete}
-          courseOptions={courseOptions}
-          notify={notify}
-        />
+        <Suspense fallback={null}>
+          <TaskFormSheet
+            task={sheet.mode === 'edit' ? sheet.task : null}
+            onClose={closeSheet}
+            onCreate={actions.handleCreate}
+            onUpdate={actions.handleUpdate}
+            onDelete={actions.handleDelete}
+            courseOptions={courseOptions}
+            notify={notify}
+          />
+        </Suspense>
       )}
 
       {subTaskTarget && (
-        <SubTaskSheet
-          task={subTaskTarget}
-          onClose={closeSubtasks}
-          onUpdateSubTasks={actions.handleUpdateSubTasks}
-          onEdit={openEdit}
-          notify={notify}
-        />
+        <Suspense fallback={null}>
+          <SubTaskSheet
+            task={subTaskTarget}
+            onClose={closeSubtasks}
+            onUpdateSubTasks={actions.handleUpdateSubTasks}
+            onEdit={openEdit}
+            notify={notify}
+          />
+        </Suspense>
       )}
 
       {settingsOpen && (
