@@ -1,5 +1,10 @@
 import type { Task } from '../types';
-import { calcDdlProgress, formatPublishDate, getRemainText } from '../utils/ddlProgress';
+import {
+  calcDdlProgress,
+  formatPublishDate,
+  getRemainPercentText,
+  getRemainText,
+} from '../utils/ddlProgress';
 
 interface DdlProgressBarProps {
   task: Task;
@@ -35,6 +40,8 @@ export function DdlProgressBar({ task, now, showPublish = false }: DdlProgressBa
 
   // 文案只算一次：既要渲染，也要给读屏软件当进度条的 accessible name
   const remainText = getRemainText(p);
+  // 剩余百分比（剩 40%）：逾期/已完成时为空串，整块不渲染
+  const remainPercentText = getRemainPercentText(p);
 
   return (
     <span className="mt-1.5 block">
@@ -44,11 +51,16 @@ export function DdlProgressBar({ task, now, showPublish = false }: DdlProgressBa
             发布 {formatPublishDate(p.createdAt)}
           </span>
         )}
-        <span className={`tabular-nums ${textClass}`}>{remainText}</span>
+        <span className={`ml-auto shrink-0 tabular-nums ${textClass}`}>{remainText}</span>
+        {remainPercentText && (
+          <span className={`shrink-0 tabular-nums opacity-75 ${textClass}`}>
+            {remainPercentText}
+          </span>
+        )}
       </span>
       <span
         role="progressbar"
-        aria-label={`DDL 进度：${remainText}`}
+        aria-label={`DDL 进度：${remainText}${remainPercentText ? `，${remainPercentText}` : ''}`}
         aria-valuenow={Math.round(p.percent)}
         aria-valuemin={0}
         aria-valuemax={100}

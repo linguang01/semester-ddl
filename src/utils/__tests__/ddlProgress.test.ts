@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calcDdlProgress, getRemainText } from '../ddlProgress';
+import { calcDdlProgress, getRemainPercentText, getRemainText } from '../ddlProgress';
 import type { Task } from '../../types';
 
 const NOW = new Date('2026-11-04T12:00:00+08:00');
@@ -73,5 +73,23 @@ describe('calcDdlProgress', () => {
     const p = calcDdlProgress(task, NOW);
     expect(p.percent).toBe(0);
     expect(Number.isFinite(p.remainPercent)).toBe(true);
+  });
+});
+
+describe('getRemainPercentText', () => {
+  it('正常任务显示剩余百分比并向上取整', () => {
+    // 剩余 561540000ms / 总 863940000ms ≈ 64.9975% → 剩 65%
+    const task = makeTask({ id: 'pct', title: '百分比' });
+    const p = calcDdlProgress(task, NOW);
+
+    expect(getRemainPercentText(p)).toBe('剩 65%');
+  });
+
+  it('已完成 / 已逾期不显示百分比（避免与文案重复）', () => {
+    const doneTask = makeTask({ id: 'd', title: '已完成', status: 'done' });
+    expect(getRemainPercentText(calcDdlProgress(doneTask, NOW))).toBe('');
+
+    const lateTask = makeTask({ id: 'l', title: '逾期', deadline: '2026-11-04T09:00:00+08:00' });
+    expect(getRemainPercentText(calcDdlProgress(lateTask, NOW))).toBe('');
   });
 });

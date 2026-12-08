@@ -30,6 +30,10 @@ export default defineConfig({
     __BUILD_GIT_HASH__: JSON.stringify(gitShortHash()),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
+  // 云端部署走反向代理域名，Vite 默认会以「Blocked request. This host is not allowed」拦截；
+  // 因此放开 host 与 allowedHosts（仅影响本地/预览服务，不影响构建产物）
+  server: { host: '0.0.0.0', allowedHosts: true },
+  preview: { host: '0.0.0.0', allowedHosts: true },
   build: {
     // 主包约 430 KB；ECharts 已懒加载进独立的 StatsView chunk（约 560 KB），
     // 仅在首次打开「统计」tab 时下载，不阻塞首屏，因此把告警阈值提到 600 消除误报

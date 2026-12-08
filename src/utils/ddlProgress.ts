@@ -86,6 +86,20 @@ export function getRemainText(p: DdlProgress): string {
 }
 
 /**
+ * 剩余百分比文案（进度条右侧小字）：`剩 40%`
+ *
+ * 口径：
+ * - 已完成 / 已逾期 → 返回空串。此时文案已经在说「已完成」「已逾期 X 天」，
+ *   再挂一个「剩 0%」纯属噪音，也容易被误读成进度异常。
+ * - 向上取整：剩 0.4% 显示「剩 1%」。宁可显示「还有一点」，
+ *   也不要出现「明明没到点却显示 0%」的误导。
+ */
+export function getRemainPercentText(p: DdlProgress): string {
+  if (p.done || p.overdue) return '';
+  return `剩 ${Math.ceil(p.remainPercent)}%`;
+}
+
+/**
  * 计算发布时间 + 剩余天数 + 进度百分比。
  *
  * 口径统一（关键）：
