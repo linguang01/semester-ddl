@@ -13,6 +13,7 @@ import {
   subTaskProgress,
 } from '../utils/taskDisplay';
 import { CheckIcon, PlayIcon, StarIcon, WandIcon, XIcon } from './icons';
+import { calcDdlProgress } from '../utils/ddlProgress';
 import { DdlProgressBar } from './DdlProgressBar';
 import { SubTaskRing } from './SubTaskRing';
 
@@ -127,6 +128,8 @@ export const TodayView = memo(function TodayView({
         <ol aria-label="今日三件事" className="mt-3 space-y-2">
           {Array.from({ length: MAX_DAILY_TASKS }).map((_, index) => {
             const task = selectedTasks[index];
+            // 进度在这里算好再传下去：同一张卡片后续若还要用（徽标/文案），不必重复解析
+            const progress = task ? calcDdlProgress(task, now) : null;
 
             return (
               <li
@@ -192,7 +195,7 @@ export const TodayView = memo(function TodayView({
                           <span className="text-slate-500 dark:text-slate-400">已完成</span>
                         )}
                       </p>
-                      <DdlProgressBar task={task} now={now} />
+                      {progress && <DdlProgressBar progress={progress} />}
                       {subTaskProgress(task).total > 0 && (
                         <button
                           type="button"
@@ -291,6 +294,7 @@ export const TodayView = memo(function TodayView({
           <ul aria-label="待办候选" className="space-y-2">
             {sortedCandidates.map((task) => {
               const showStar = isSpecialDay && isSameDay(task.deadline, date);
+              const progress = calcDdlProgress(task, now);
 
               return (
                 <li
@@ -325,7 +329,7 @@ export const TodayView = memo(function TodayView({
                       </span>
                       <span className="tabular-nums">{formatDeadline(task.deadline)}</span>
                     </div>
-                    <DdlProgressBar task={task} now={now} />
+                    <DdlProgressBar progress={progress} />
                     {subTaskProgress(task).total > 0 && (
                       <button
                         type="button"

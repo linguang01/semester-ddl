@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import { db } from '../db/database';
 import { isDateKey } from './date';
+import { fallbackStartAt } from './ddlProgress';
 import { downloadText } from './download';
 import { isTaskId, taskIdFromLegacy } from './taskId';
 import { MAX_TASK_HOURS, MIN_TASK_HOURS } from './taskLimits';
@@ -153,10 +154,16 @@ function normalizeTask(raw: unknown): Task | null {
   const course = typeof raw.course === 'string' ? raw.course : '';
   const estimatedHours = normalizeHours(raw.estimatedHours) ?? 0;
   const actualHours = normalizeHours(raw.actualHours);
-  const createdAt =
+  const deadlineIso = dayjs(deadline).toISOString();
+  const parsedCreatedAt =
     typeof raw.createdAt === 'string' && isValidDate(raw.createdAt)
       ? dayjs(raw.createdAt).toISOString()
       : new Date().toISOString();
+  // 开始时间不早于 DDL 的脏数据会让「总时长」变成负数、进度永远卡在 0%：
+  // 统一纠正成「DDL 前 7 天」兜底，而不是把坏值原样写进库。
+  const createdAt = dayjs(parsedCreatedAt).isBefore(dayjs(deadlineIso))
+    ? parsedCreatedAt
+    : fallbackStartAt(deadlineIso);
   const completedAt =
     done && typeof raw.completedAt === 'string' && isValidDate(raw.completedAt)
       ? dayjs(raw.completedAt).toISOString()
@@ -172,7 +179,7 @@ function normalizeTask(raw: unknown): Task | null {
     title: title.trim(),
     type,
     course,
-    deadline: dayjs(deadline).toISOString(),
+    deadline: deadlineIso,
     estimatedHours,
     ...(actualHours !== undefined ? { actualHours } : {}),
     priority,

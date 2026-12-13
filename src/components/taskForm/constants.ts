@@ -27,6 +27,7 @@ export const DAYS_INPUT_CLASS =
 export interface FormErrors {
   title?: string;
   deadline?: string;
+  startAt?: string;
   hours?: string;
   actualHours?: string;
 }

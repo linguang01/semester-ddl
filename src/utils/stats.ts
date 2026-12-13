@@ -1,5 +1,6 @@
 import dayjs, { type Dayjs } from 'dayjs';
 import type { Task, TaskType } from '../types';
+import { resolveCreatedAt } from './ddlProgress';
 import { TASK_TYPES, isTaskDone } from './taskDisplay';
 
 /** 保留 1 位小数，避免 0.1 + 0.2 之类的浮点噪声 */
@@ -107,5 +108,46 @@ export function hoursThisWeek(tasks: Task[], now: Dayjs = dayjs()): WeekHours {
     totalEstimated: round1(estimated.reduce((sum, v) => sum + v, 0)),
     totalActual: round1(actual.reduce((sum, v) => sum + v, 0)),
     doneCount,
+  };
+}
+
+export interface CycleStats {
+  /** 计入统计的已完成任务数（本周完成，且开始时间可用） */
+  count: number;
+  /** 平均处理周期（天，保留 1 位小数）；无数据时为 0 */
+  avgDays: number;
+}
+
+const HOURS_PER_DAY = 24;
+
+/**
+ * 本周已完成任务的「处理周期」：开始时间 → 勾选完成 的天数。
+ *
+ * 口径要点：起点用任务自己的开始时间（可在卡片 / 表单里修正），
+ * 所以补记几天前发布的任务同样会被算成「挂了 10 天才做完」，
+ * 而不是「记录它的那天」。开始时间缺失的旧数据按 DDL 前 7 天兜底，与进度条同源。
+ * 开始晚于完成（时钟漂移 / 脏数据）按 0 天计，避免负数把平均值拉低。
+ */
+export function completionCycleThisWeek(tasks: Task[], now: Dayjs = dayjs()): CycleStats {
+  const weekStart = now.startOf('day').subtract((now.day() + 6) % 7, 'day');
+  let count = 0;
+  let totalHours = 0;
+
+  for (const task of tasks) {
+    const ms = completedAtMs(task);
+    if (ms === null) continue;
+    const index = dayjs(ms).startOf('day').diff(weekStart, 'day');
+    if (index < 0 || index > 6) continue;
+
+    const startMs = dayjs(resolveCreatedAt(task)).valueOf();
+    if (!Number.isFinite(startMs)) continue;
+
+    totalHours += Math.max(0, (ms - startMs) / (60 * 60 * 1000));
+    count += 1;
+  }
+
+  return {
+    count,
+    avgDays: count > 0 ? round1(totalHours / HOURS_PER_DAY / count) : 0,
   };
 }

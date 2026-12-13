@@ -145,6 +145,24 @@ export function AdvancedFields({ form, courseOptions }: AdvancedFieldsProps) {
 
       <label className="mt-4 block">
         <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          开始时间（选填，发布 / 拿到任务的时间）
+        </span>
+        <input
+          id="task-start-at"
+          type="datetime-local"
+          value={form.startAt}
+          onChange={(event) => form.handleStartAtInput(event.target.value)}
+          className={`${INPUT_CLASS} appearance-none`}
+        />
+      </label>
+      <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">
+        留空 =
+        保存时的当前时间。补记几天前才发布的任务、或提前登记未来才会发布的任务时，改这里进度条的总时长和剩余百分比才准。
+      </p>
+      {form.errors.startAt && <p className="mt-1 text-xs text-rose-600">{form.errors.startAt}</p>}
+
+      <label className="mt-4 block">
+        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
           预计耗时 <span className="text-rose-500">*</span>
         </span>
         <span className="relative mt-1.5 block">

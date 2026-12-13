@@ -54,6 +54,16 @@ export function useTaskForm({
   );
   // 自定义天数输入框（回车 / 点确认生效）
   const [customDays, setCustomDays] = useState('');
+  /**
+   * 任务开始时间（发布 / 可得时间）。留空 = 保存时的当前时间。
+   * 补记「几天前就发布、今天才记下」的任务时改到这里，
+   * 进度条的总时长与剩余百分比才和实际一致。
+   */
+  const [startAt, setStartAt] = useState(
+    task && dayjs(task.createdAt).isValid()
+      ? dayjs(task.createdAt).format(DATETIME_INPUT_FORMAT)
+      : '',
+  );
   const [daysError, setDaysError] = useState<string | undefined>(undefined);
   // 最近一次快捷选择（用于标题解析覆盖时给提示）
   const [quickPickLabel, setQuickPickLabel] = useState<string | null>(null);
@@ -124,6 +134,17 @@ export function useTaskForm({
     setDeadline(value);
     setQuickPickLabel(null);
     setOverrideNotice(null);
+  };
+
+  /** 改开始时间：顺手清掉旧的校验报错，避免改完还挂着红字 */
+  const handleStartAtInput = (value: string) => {
+    setStartAt(value);
+    setErrors((prev) => {
+      if (!prev.startAt) return prev;
+      const next = { ...prev };
+      delete next.startAt;
+      return next;
+    });
   };
 
   /** 自定义天数输入：只保留数字，手机上直接弹数字键盘，也省掉一半校验 */
@@ -260,6 +281,20 @@ export function useTaskForm({
       nextErrors.deadline = 'DDL 必须是未来时间';
     }
 
+    // 开始时间选填：留空 = 保存时刻；填了就必须早于 DDL，否则「总时长」会变成负数
+    const trimmedStartAt = startAt.trim();
+    let parsedStartAt: string | undefined;
+    if (trimmedStartAt) {
+      const start = dayjs(trimmedStartAt);
+      if (!start.isValid()) {
+        nextErrors.startAt = '开始时间格式不正确';
+      } else if (parsedDeadline.isValid() && !start.isBefore(parsedDeadline)) {
+        nextErrors.startAt = '开始时间必须早于 DDL';
+      } else {
+        parsedStartAt = start.toISOString();
+      }
+    }
+
     const parsedHours = Number(hours);
     // 下限放到 0：历史导入的任务可能存在「未估算」，若这里强制 >0，
     // 这类任务只改标题也会被耗时校验拦住，等于永远存不了。
@@ -287,7 +322,7 @@ export function useTaskForm({
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       // 报错在折叠区里就必须自动展开，否则用户只看到「点保存没反应」
-      if (nextErrors.deadline || nextErrors.hours || nextErrors.actualHours) {
+      if (nextErrors.deadline || nextErrors.startAt || nextErrors.hours || nextErrors.actualHours) {
         setAdvancedOpen(true);
       }
       return;
@@ -299,6 +334,7 @@ export function useTaskForm({
         type,
         course: course.trim(),
         deadline: parsedDeadline.toISOString(),
+        createdAt: parsedStartAt,
         estimatedHours: parsedHours,
         actualHours: parsedActualHours,
         priority,
@@ -340,6 +376,7 @@ export function useTaskForm({
     type,
     course,
     deadline,
+    startAt,
     customDays,
     daysError,
     overrideNotice,
@@ -374,6 +411,7 @@ export function useTaskForm({
     setConflict,
     applyDeadlineAfterDays,
     handleDeadlineInput,
+    handleStartAtInput,
     handleCustomDaysChange,
     handleCustomDaysConfirm,
     handleTitleChange,

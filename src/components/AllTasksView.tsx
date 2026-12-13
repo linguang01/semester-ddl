@@ -8,10 +8,10 @@ import {
   TYPE_LABEL,
   TYPE_STYLE,
   formatDeadline,
-  isOverdue,
   isTaskDone,
   subTaskProgress,
 } from '../utils/taskDisplay';
+import { calcDdlProgress } from '../utils/ddlProgress';
 import { CheckIcon } from './icons';
 import { DdlProgressBar } from './DdlProgressBar';
 import { SubTaskRing } from './SubTaskRing';
@@ -34,6 +34,8 @@ interface AllTasksViewProps {
   onToggle: (task: Task) => void;
   /** 打开子任务勾选弹窗 */
   onOpenSubtasks: (task: Task) => void;
+  /** 点卡片上的「发布 X」：快速调整开始时间 */
+  onAdjustStart: (task: Task) => void;
 }
 
 export const AllTasksView = memo(function AllTasksView({
@@ -42,6 +44,7 @@ export const AllTasksView = memo(function AllTasksView({
   onEdit,
   onToggle,
   onOpenSubtasks,
+  onAdjustStart,
 }: AllTasksViewProps) {
   const [status, setStatus] = useState<StatusFilter>('all');
   const [type, setType] = useState<TypeFilter>('all');
@@ -145,9 +148,9 @@ export const AllTasksView = memo(function AllTasksView({
         <ul aria-label="事项列表" className="space-y-2">
           {filtered.map((task) => {
             const done = isTaskDone(task);
-            // 逾期判断必须和进度条用同一个「现在」：之前这里不传 now，
-            // 每 60 秒刷新时会出现「进度条显示还剩 1 小时、徽标已标逾期」的自相矛盾。
-            const overdue = !done && isOverdue(task, now);
+            // 进度只算一次：逾期徽标与进度条共用同一份结果，避免对同一任务解析两遍时间
+            const progress = calcDdlProgress(task, now);
+            const overdue = progress.overdue;
             const isToday = todayIdSet.has(task.id);
             const hasSubTasks = subTaskProgress(task).total > 0;
 
@@ -183,90 +186,100 @@ export const AllTasksView = memo(function AllTasksView({
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => (hasSubTasks ? onOpenSubtasks(task) : onEdit(task))}
-                    className="min-w-0 flex-1 rounded-lg text-left"
-                  >
-                    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                      <span
-                        className={`text-sm leading-5 font-medium break-words ${
-                          done
-                            ? 'text-slate-400 line-through dark:text-slate-500'
-                            : 'text-slate-900 dark:text-slate-100'
-                        }`}
-                      >
-                        {task.title}
-                      </span>
-                      {isToday && !done && (
-                        <span className="shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-                          今日
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => (hasSubTasks ? onOpenSubtasks(task) : onEdit(task))}
+                      className="w-full rounded-lg text-left"
+                    >
+                      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                        <span
+                          className={`text-sm leading-5 font-medium break-words ${
+                            done
+                              ? 'text-slate-400 line-through dark:text-slate-500'
+                              : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {task.title}
                         </span>
-                      )}
-                      {/* 状态徽标：已完成 → 灰色；未完成且过期 → 红色逾期 */}
-                      {done ? (
-                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-400 dark:bg-slate-800 dark:text-slate-500">
-                          已完成
-                        </span>
-                      ) : (
-                        overdue && (
-                          <span className="shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-xs font-medium text-rose-600 dark:bg-rose-500/20 dark:text-rose-400">
-                            已逾期
+                        {isToday && !done && (
+                          <span className="shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                            今日
                           </span>
-                        )
-                      )}
-                    </span>
+                        )}
+                        {/* 状态徽标：已完成 → 灰色；未完成且过期 → 红色逾期 */}
+                        {done ? (
+                          <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+                            已完成
+                          </span>
+                        ) : (
+                          overdue && (
+                            <span className="shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-xs font-medium text-rose-600 dark:bg-rose-500/20 dark:text-rose-400">
+                              已逾期
+                            </span>
+                          )
+                        )}
+                      </span>
 
-                    <span
-                      className={`mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs ${
-                        done
-                          ? 'text-slate-400/70 dark:text-slate-600'
-                          : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
                       <span
-                        className={`rounded px-1.5 py-0.5 text-xs font-medium ${
+                        className={`mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs ${
                           done
-                            ? 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
-                            : TYPE_STYLE[task.type]
+                            ? 'text-slate-400/70 dark:text-slate-600'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
-                        {TYPE_LABEL[task.type]}
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-xs font-medium ${
+                            done
+                              ? 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
+                              : TYPE_STYLE[task.type]
+                          }`}
+                        >
+                          {TYPE_LABEL[task.type]}
+                        </span>
+                        <span className="tabular-nums">{formatDeadline(task.deadline)}</span>
                       </span>
-                      <span className="tabular-nums">{formatDeadline(task.deadline)}</span>
-                    </span>
 
-                    <span
-                      className={`mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs ${
-                        done
-                          ? 'text-slate-300 dark:text-slate-600'
-                          : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          done ? 'bg-slate-300 dark:bg-slate-600' : PRIORITY_DOT[task.priority]
+                        className={`mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs ${
+                          done
+                            ? 'text-slate-300 dark:text-slate-600'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
-                      />
-                      <span>{PRIORITY_LABEL[task.priority]}优先级</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{task.estimatedHours}h</span>
-                      {task.course && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="max-w-[8rem] truncate">{task.course}</span>
-                        </>
-                      )}
-                    </span>
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            done ? 'bg-slate-300 dark:bg-slate-600' : PRIORITY_DOT[task.priority]
+                          }`}
+                        />
+                        <span>{PRIORITY_LABEL[task.priority]}优先级</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{task.estimatedHours}h</span>
+                        {task.course && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="max-w-[8rem] truncate">{task.course}</span>
+                          </>
+                        )}
+                      </span>
+                    </button>
 
-                    <DdlProgressBar task={task} now={now} showPublish />
+                    <DdlProgressBar
+                      progress={progress}
+                      showPublish
+                      onAdjustStart={() => onAdjustStart(task)}
+                    />
 
                     {hasSubTasks && (
-                      <span className="mt-1.5 block">
+                      <button
+                        type="button"
+                        onClick={() => onOpenSubtasks(task)}
+                        className="mt-1.5 block rounded-md text-left transition hover:opacity-80"
+                      >
                         <SubTaskRing task={task} />
-                      </span>
+                      </button>
                     )}
-                  </button>
+                  </div>
                 </div>
               </li>
             );

@@ -51,6 +51,9 @@ const TaskFormSheet = lazy(() =>
 const SubTaskSheet = lazy(() =>
   import('./components/SubTaskSheet').then((module) => ({ default: module.SubTaskSheet })),
 );
+const StartTimeSheet = lazy(() =>
+  import('./components/StartTimeSheet').then((module) => ({ default: module.StartTimeSheet })),
+);
 
 /** 各 tab 的头部标题与副标题（副标题依赖任务数/当天日期，用函数延迟计算） */
 const TAB_META: Record<
@@ -115,6 +118,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // 当前打开子任务弹窗的任务 id；存 id 而非对象，保证随 tasks 实时刷新
   const [subTaskId, setSubTaskId] = useState<string | null>(null);
+  // 当前打开「调整开始时间」弹层的任务 id（同样存 id，跟随 tasks 实时刷新）
+  const [startAtId, setStartAtId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [confirmState, setConfirmState] = useState<{
     message: string;
@@ -175,15 +180,28 @@ export default function App() {
   // 进入编辑时同时关闭子任务弹窗，避免两层弹窗叠加
   const openEdit = useCallback((task: Task) => {
     setSubTaskId(null);
+    setStartAtId(null);
     setSheet({ mode: 'edit', task });
   }, []);
   const closeSheet = useCallback(() => setSheet(null), []);
 
-  const openSubtasks = useCallback((task: Task) => setSubTaskId(task.id), []);
+  const openSubtasks = useCallback((task: Task) => {
+    setStartAtId(null);
+    setSubTaskId(task.id);
+  }, []);
   const closeSubtasks = useCallback(() => setSubTaskId(null), []);
+
+  // 卡片上点「发布 X」：直接调整开始时间，不必进编辑表单翻字段
+  const openStartAt = useCallback((task: Task) => {
+    setSubTaskId(null);
+    setSheet(null);
+    setStartAtId(task.id);
+  }, []);
+  const closeStartAt = useCallback(() => setStartAtId(null), []);
 
   // 子任务弹窗的目标任务：从实时 tasks 里按 id 取，避免持有过期引用
   const subTaskTarget = subTaskId ? tasks.find((task) => task.id === subTaskId) : undefined;
+  const startAtTarget = startAtId ? tasks.find((task) => task.id === startAtId) : undefined;
 
   // 每分钟检查一次日期是否跨天；跨天则更新 today（今日三件事/日历会随之重订阅）
   useEffect(() => {
@@ -287,6 +305,7 @@ export default function App() {
               onEdit={openEdit}
               onToggle={actions.handleToggle}
               onOpenSubtasks={openSubtasks}
+              onAdjustStart={openStartAt}
             />
           ) : tab === 'stats' ? (
             <Suspense
@@ -346,6 +365,23 @@ export default function App() {
             onUpdateSubTasks={actions.handleUpdateSubTasks}
             onEdit={openEdit}
             notify={notify}
+          />
+        </Suspense>
+      )}
+
+      {startAtTarget && (
+        <Suspense fallback={null}>
+          <StartTimeSheet
+            task={startAtTarget}
+            onClose={closeStartAt}
+            /* 带版本号做乐观并发校验：期间被其他设备改过就报错，不静默覆盖 */
+            onSave={(startIso) =>
+              actions.handleUpdate(
+                startAtTarget.id,
+                { createdAt: startIso },
+                startAtTarget.updatedAt,
+              )
+            }
           />
         </Suspense>
       )}

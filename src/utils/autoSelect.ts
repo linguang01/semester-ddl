@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import type { Task } from '../types';
+import { isTaskNotStarted } from './ddlProgress';
 import { isTaskDone } from './taskDisplay';
 
 /** 优先级权重：数值越小越靠前（high=0 < medium=1 < low=2） */
@@ -43,10 +44,13 @@ function deadlineBucket(ms: number): number {
  * 1) 状态必须是 todo；
  * 2) 未过期（deadline 还没到），或 deadline 日期就是今天。
  *    ——「包含今天」：哪怕今天的某个时刻已过，也仍保留（如补录的今日任务）。
+ * 3) 已经开始（或没设置未来开始时间）：提前登记、还没发布的任务现在做不了，
+ *    自动挑选不该让它占掉今天的三个名额。
  */
-function isCandidate(task: Task, now: dayjs.Dayjs): boolean {
+function isCandidate(task: Task, now: dayjs.Dayjs, nowDate: Date): boolean {
   // 统一完成口径：isTaskDone 兼容 status === 'done' 与 isCompleted === true
   if (isTaskDone(task)) return false;
+  if (isTaskNotStarted(task, nowDate)) return false;
   const dl = dayjs(task.deadline);
   const notExpired = !dl.isBefore(now); // deadline 未到
   const isToday = dl.isSame(now, 'day'); // deadline 落在今天
@@ -72,7 +76,7 @@ export function autoSelectTasks(tasks: Task[], limit: number, now: Date = new Da
     task.estimatedHours > 0 ? task.estimatedHours : Number.MAX_SAFE_INTEGER;
 
   return tasks
-    .filter((task) => isCandidate(task, nowDayjs))
+    .filter((task) => isCandidate(task, nowDayjs, now))
     .sort((a, b) => {
       const aMs = remainingMs(a.deadline, nowDayjs);
       const bMs = remainingMs(b.deadline, nowDayjs);

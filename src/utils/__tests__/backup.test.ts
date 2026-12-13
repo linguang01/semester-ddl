@@ -131,4 +131,18 @@ describe('parseBackupText', () => {
     expect(parsed.tasks[0].createdAt).toBe('2026-11-01T00:00:00.000Z');
     expect(parsed.tasks[0].updatedAt).toBe('2026-11-02T00:00:00.000Z');
   });
+
+  it('开始时间晚于 DDL 的脏数据被纠正为「DDL 前 7 天」，总时长不会变成负数', () => {
+    const parsed = parseBackupText(
+      buildFile([
+        {
+          ...baseTask,
+          deadline: '2026-11-10T23:59:00.000Z',
+          createdAt: '2026-11-20T00:00:00.000Z',
+        },
+      ]),
+    );
+
+    expect(parsed.tasks[0].createdAt).toBe('2026-11-03T23:59:00.000Z');
+  });
 });

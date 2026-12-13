@@ -117,4 +117,22 @@ describe('autoSelectTasks', () => {
     const ids = autoSelectTasks([makeTask({ id: 'only', title: '唯一一件' })], 3, NOW);
     expect(ids).toHaveLength(1);
   });
+
+  it('还没开始（提前登记未来任务）的事项不参与自动挑选', () => {
+    const ids = autoSelectTasks(
+      [
+        makeTask({
+          id: 'future',
+          title: '下周才发布',
+          createdAt: '2026-11-06T08:00:00+08:00',
+          deadline: '2026-11-08T23:59:00+08:00',
+        }),
+        makeTask({ id: 'now', title: '现在就能做' }),
+      ],
+      3,
+      NOW,
+    );
+
+    expect(ids).toEqual(['now']);
+  });
 });

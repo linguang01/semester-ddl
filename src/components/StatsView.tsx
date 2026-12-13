@@ -2,7 +2,12 @@ import { useMemo } from 'react';
 import dayjs from 'dayjs';
 import type { EChartsCoreOption } from 'echarts/core';
 import type { Task, TaskType } from '../types';
-import { completedLast7Days, hoursThisWeek, typeDistribution } from '../utils/stats';
+import {
+  completedLast7Days,
+  completionCycleThisWeek,
+  hoursThisWeek,
+  typeDistribution,
+} from '../utils/stats';
 import { TYPE_LABEL } from '../utils/taskDisplay';
 import { EChart } from './EChart';
 
@@ -28,6 +33,7 @@ export function StatsView({ tasks, isDark, today }: StatsViewProps) {
   const weekDone = useMemo(() => completedLast7Days(tasks, dayjs(today)), [tasks, today]);
   const typeDist = useMemo(() => typeDistribution(tasks), [tasks]);
   const weekHours = useMemo(() => hoursThisWeek(tasks, dayjs(today)), [tasks, today]);
+  const cycle = useMemo(() => completionCycleThisWeek(tasks, dayjs(today)), [tasks, today]);
 
   // 跟随深浅色的图表文本/分割线/提示框配色（与 index.css 的 design tokens 同源）
   const axisColor = isDark ? '#86857f' : '#9b9a97';
@@ -206,6 +212,25 @@ export function StatsView({ tasks, isDark, today }: StatsViewProps) {
         />
         <p className="mt-2 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
           按完成时间统计本周已完成事项；实际耗时需在编辑事项时手动填写，未填按 0 计。
+        </p>
+      </section>
+
+      <section className={CARD_CLASS}>
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">处理周期</h2>
+          <span className="text-[11px] text-slate-400 dark:text-slate-500">
+            {cycle.count > 0 ? `本周完成 ${cycle.count} 件` : '本周还没有完成的事项'}
+          </span>
+        </div>
+        <p className="mt-2 flex items-baseline gap-1">
+          <span className="text-2xl font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+            {cycle.count > 0 ? cycle.avgDays : '—'}
+          </span>
+          <span className="text-xs text-slate-400 dark:text-slate-500">天 / 件（平均）</span>
+        </p>
+        <p className="mt-2 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+          按「开始时间 →
+          勾选完成」计算。开始时间可在事项卡片上点「发布」日期修正，补记的任务同样算得准。
         </p>
       </section>
     </div>

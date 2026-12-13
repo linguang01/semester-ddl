@@ -72,7 +72,42 @@ describe('calcDdlProgress', () => {
 
     const p = calcDdlProgress(task, NOW);
     expect(p.percent).toBe(0);
+    expect(p.notStarted).toBe(false);
     expect(Number.isFinite(p.remainPercent)).toBe(true);
+  });
+
+  it('补记几天前发布的任务：总时长按真实开始时间计算', () => {
+    // 10-30 就已发布，今天才记下来：总窗口 11 天，而不是 6 天
+    const task = makeTask({
+      id: 'backfill',
+      title: '补记的作业',
+      createdAt: '2026-10-30T00:00:00+08:00',
+    });
+
+    const p = calcDdlProgress(task, NOW);
+    expect(p.totalDays).toBe(11);
+    expect(getRemainText(p)).toBe('还剩 6 天 / 共 11 天');
+    // 已消耗 5/11 左右 → 剩余约 54%
+    expect(p.remainPercent).toBeGreaterThan(50);
+    expect(p.remainPercent).toBeLessThan(60);
+  });
+
+  it('开始时间还没到：显示未开始，进度为 0 且不算紧急', () => {
+    const task = makeTask({
+      id: 'future',
+      title: '下周才发布',
+      createdAt: '2026-11-08T09:00:00+08:00',
+      deadline: '2026-11-10T23:59:00+08:00',
+    });
+
+    const p = calcDdlProgress(task, NOW);
+    expect(p.notStarted).toBe(true);
+    expect(p.percent).toBe(0);
+    expect(p.remainPercent).toBe(100);
+    expect(p.urgent).toBe(false);
+    expect(p.overdue).toBe(false);
+    expect(getRemainText(p)).toBe('4 天后开始 / 共 2 天');
+    expect(getRemainPercentText(p)).toBe('');
   });
 });
 

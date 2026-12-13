@@ -27,7 +27,12 @@ export interface Task {
   actualHours?: number;
   priority: TaskPriority;
   status: TaskStatus;
-  /** ISO 8601 字符串 */
+  /**
+   * 任务开始时间（发布 / 可得时间），ISO 8601 字符串。
+   * 既是进度条的计时起点，也是「共 Y 天」的分母来源。
+   * 默认是建卡时刻；补记「几天前就发布、今天才记下」或提前登记未来任务时，
+   * 可在表单里改到真实开始时间，进度才会与实际相符。
+   */
   createdAt: string;
   /** 完成时间，ISO 8601 字符串；仅 status === 'done' 时存在 */
   completedAt?: string;
@@ -42,12 +47,14 @@ export interface Task {
   deleted?: boolean;
 }
 
-/** 新建任务时的入参：id / 状态 / 创建时间由数据层生成 */
+/** 新建任务时的入参：id / 状态由数据层生成 */
 export interface NewTaskInput {
   title: string;
   type: TaskType;
   course: string;
   deadline: string;
+  /** 任务开始时间（发布 / 可得时间）；不传则用保存时刻 */
+  createdAt?: string;
   /** 默认 0 */
   estimatedHours?: number;
   /** 默认空（完成后填写） */
@@ -71,6 +78,7 @@ export type TaskUpdate = Partial<
     | 'priority'
     | 'status'
     | 'subTasks'
+    | 'createdAt'
   >
 >;
 

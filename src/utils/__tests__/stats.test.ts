@@ -1,6 +1,11 @@
 import dayjs from 'dayjs';
 import { describe, expect, it } from 'vitest';
-import { completedLast7Days, hoursThisWeek, typeDistribution } from '../stats';
+import {
+  completedLast7Days,
+  completionCycleThisWeek,
+  hoursThisWeek,
+  typeDistribution,
+} from '../stats';
 import type { Task } from '../../types';
 
 function makeTask(overrides: Partial<Task> & Pick<Task, 'id'>): Task {
@@ -119,5 +124,51 @@ describe('hoursThisWeek', () => {
 
     expect(week.totalActual).toBe(0);
     expect(Number.isFinite(week.totalEstimated)).toBe(true);
+  });
+});
+
+describe('completionCycleThisWeek', () => {
+  it('按「开始时间 → 完成时间」算本周平均处理周期', () => {
+    const tasks = [
+      // 11-01 开始，11-02 完成 → 1 天
+      makeTask({
+        id: 'a',
+        createdAt: '2026-11-01T00:00:00+08:00',
+        completedAt: '2026-11-02T00:00:00+08:00',
+      }),
+      // 11-02 开始，11-04 完成 → 2 天
+      makeTask({
+        id: 'b',
+        createdAt: '2026-11-02T00:00:00+08:00',
+        completedAt: '2026-11-04T00:00:00+08:00',
+      }),
+      // 上周日完成，不计入本周
+      makeTask({
+        id: 'last-week',
+        createdAt: '2026-10-20T00:00:00+08:00',
+        completedAt: '2026-11-01T00:00:00+08:00',
+      }),
+      // 未完成，不计入
+      makeTask({ id: 'todo', status: 'todo', completedAt: '2026-11-04T00:00:00+08:00' }),
+    ];
+
+    const cycle = completionCycleThisWeek(tasks, NOW);
+
+    expect(cycle.count).toBe(2);
+    expect(cycle.avgDays).toBe(1.5);
+  });
+
+  it('开始时间晚于完成时间（脏数据）按 0 天计，不产生负数', () => {
+    const dirty = makeTask({
+      id: 'dirty',
+      createdAt: '2026-11-05T00:00:00+08:00',
+      completedAt: '2026-11-03T00:00:00+08:00',
+    });
+
+    expect(completionCycleThisWeek([dirty], NOW)).toEqual({ count: 1, avgDays: 0 });
+  });
+
+  it('本周没有完成事项时返回 0，不出现 NaN', () => {
+    expect(completionCycleThisWeek([], NOW)).toEqual({ count: 0, avgDays: 0 });
   });
 });

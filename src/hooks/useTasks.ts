@@ -52,6 +52,20 @@ function normalizeDeadline(value: string): string {
   return parsed.toISOString();
 }
 
+/**
+ * 归一化任务开始时间（发布 / 可得时间）。
+ * 缺省或空串表示「就用保存时刻」；非法值直接抛错，
+ * 避免把 NaN 时间写进进度计算，让进度条永远卡在 0%。
+ */
+function normalizeStartAt(value: string | undefined, fallback: string): string {
+  if (!value || !value.trim()) return fallback;
+  const parsed = dayjs(value);
+  if (!parsed.isValid()) {
+    throw new Error(`无效的开始时间：${value}`);
+  }
+  return parsed.toISOString();
+}
+
 function normalizeTitle(value: string): string {
   const title = value.trim();
   if (!title) {
@@ -102,7 +116,8 @@ export function useTasks(): UseTasksResult {
       actualHours: input.actualHours,
       priority: input.priority ?? 'medium',
       status: 'todo',
-      createdAt: now,
+      // 开始时间可由表单补记（例如几天前发布、今天才记下的任务）；不填就用保存时刻
+      createdAt: normalizeStartAt(input.createdAt, now),
       subTasks: normalizeSubTasks(input.subTasks),
       updatedAt: now,
     };
@@ -148,6 +163,11 @@ export function useTasks(): UseTasksResult {
 
       if (patch.deadline !== undefined) {
         changes.deadline = normalizeDeadline(patch.deadline);
+      }
+
+      // 空串/未传都视为「不修改」：开始时间缺失时由进度模块按兜底口径推算，不能写成 null
+      if (patch.createdAt !== undefined && patch.createdAt.trim()) {
+        changes.createdAt = normalizeStartAt(patch.createdAt, patch.createdAt);
       }
 
       if (patch.status !== undefined) {
