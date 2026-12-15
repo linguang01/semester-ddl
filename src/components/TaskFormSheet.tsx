@@ -11,6 +11,8 @@ import { INPUT_CLASS } from './taskForm/constants';
 interface TaskFormSheetProps {
   /** null 表示新增 */
   task: Task | null;
+  /** 新增时的指定日期（YYYY-MM-DD）：从「本周负荷」点某天新增时带过来 */
+  initialDate?: string;
   onClose: () => void;
   onCreate: (input: NewTaskInput) => Promise<void>;
   /** expectedUpdatedAt 为打开表单时看到的版本，用于保存前的乐观并发校验 */
@@ -27,10 +29,11 @@ const NO_COURSES: string[] = [];
 /**
  * 任务表单弹层：只负责「弹窗外壳 + 区块编排」。
  * 表单状态与提交逻辑在 taskForm/useTaskForm，
- * 各字段区块在 taskForm/ 下的展示组件（SmartTitleSection / AdvancedFields / QuickDayButtons）。
+ * 各字段区块在 taskForm/ 下的展示组件（SmartTitleSection / AdvancedFields / DeadlinePicker）。
  */
 export function TaskFormSheet({
   task,
+  initialDate,
   onClose,
   onCreate,
   onUpdate,
@@ -38,7 +41,7 @@ export function TaskFormSheet({
   courseOptions = NO_COURSES,
   notify,
 }: TaskFormSheetProps) {
-  const form = useTaskForm({ task, onClose, onCreate, onUpdate, onDelete, notify });
+  const form = useTaskForm({ task, initialDate, onClose, onCreate, onUpdate, onDelete, notify });
   const { isEditing, submitting, submitLock } = form;
 
   // Esc 关闭（提交中不响应），滚动锁与焦点圈定由统一弹窗 Hook 处理。
@@ -81,7 +84,7 @@ export function TaskFormSheet({
 
           {/* 编辑模式恒展开；新增模式点「更多选项」展开 */}
           {isEditing ? (
-            <AdvancedFields form={form} courseOptions={courseOptions} />
+            <AdvancedFields form={form} courseOptions={courseOptions} showDeadlinePicker />
           ) : (
             <>
               <button
@@ -95,7 +98,13 @@ export function TaskFormSheet({
                   ⌄
                 </span>
               </button>
-              {form.advancedOpen && <AdvancedFields form={form} courseOptions={courseOptions} />}
+              {form.advancedOpen && (
+                <AdvancedFields
+                  form={form}
+                  courseOptions={courseOptions}
+                  showDeadlinePicker={false}
+                />
+              )}
             </>
           )}
 

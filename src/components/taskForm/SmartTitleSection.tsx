@@ -3,14 +3,14 @@ import { PRIORITY_LABEL } from '../../utils/taskDisplay';
 import { WandIcon } from '../icons';
 import type { TaskFormController } from './useTaskForm';
 import { CHIP_CLASS } from './constants';
-import { QuickDayButtons } from './QuickDayButtons';
+import { DeadlinePicker } from './DeadlinePicker';
 
 interface SmartTitleSectionProps {
   form: TaskFormController;
 }
 
 /**
- * 新增模式的标题区：一句话智能录入 + 已识别内容展示 + 当前生效截止时间 + 常驻快捷天数。
+ * 新增模式的标题区：一句话智能录入 + 已识别内容展示 + 当前生效截止时间 + 日期条 / 时刻芯片。
  * 识别到什么就直接摆在输入框下面 —— 不让默认值静默生效。
  */
 export function SmartTitleSection({ form }: SmartTitleSectionProps) {
@@ -55,7 +55,7 @@ export function SmartTitleSection({ form }: SmartTitleSectionProps) {
           ) : (
             <span className="text-slate-500 dark:text-slate-400">
               {form.title.trim()
-                ? '没识别到时间，按下面显示的截止时间记；也可以点「更多选项」手动改。'
+                ? '没识别到时间，点下面的日子选一个；也能在「更多选项」里填精确时间。'
                 : '例如「明天下午3点交高数作业」——时间、课程、耗时会一起填好。'}
             </span>
           )}
@@ -70,12 +70,21 @@ export function SmartTitleSection({ form }: SmartTitleSectionProps) {
         </span>
       </div>
 
-      {/* 快捷天数常驻：学生绝大多数 DDL 就是 +3 或 +7 天 */}
-      <QuickDayButtons
-        activeQuickDay={form.activeQuickDay}
-        lastQuickDays={form.lastQuickDays}
-        onPick={form.applyDeadlineAfterDays}
+      {/* 日期条 + 时刻芯片常驻：点一下即生效，不再需要展开或输入天数 */}
+      <DeadlinePicker
+        value={form.deadline}
+        onPickDate={form.applyDeadlineDate}
+        onPickTime={form.applyDeadlineTime}
       />
+
+      {form.overrideNotice && (
+        <p
+          role="status"
+          className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-xs leading-relaxed text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+        >
+          {form.overrideNotice}
+        </p>
+      )}
 
       {form.errors.title && <p className="mt-1 text-xs text-rose-600">{form.errors.title}</p>}
     </>

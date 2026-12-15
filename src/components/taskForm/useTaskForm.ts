@@ -6,14 +6,21 @@ import { parseDateTime } from '../../utils/parseDateTime';
 import { parseTaskText } from '../../utils/parseTaskText';
 import { describeError } from '../../utils/error';
 import { MAX_TASK_HOURS, MIN_TASK_HOURS } from '../../utils/taskLimits';
-import { DATETIME_INPUT_FORMAT, deadlineAfterDays, defaultNewTaskDeadline } from '../../utils/date';
+import {
+  DATETIME_INPUT_FORMAT,
+  deadlineForDate,
+  deadlineOnDate,
+  defaultDeadlineAt,
+} from '../../utils/date';
 import type { Notify } from '../Toast';
-import { CUSTOM_DAYS_MAX, CUSTOM_DAYS_MIN, QUICK_DAY_OPTIONS, type FormErrors } from './constants';
-import { readLastQuickDays, writeLastQuickDays } from './lastQuickDays';
+import type { FormErrors } from './constants';
+import { readLastDeadlineTime, writeLastDeadlineTime } from './lastDeadlineTime';
 
 export interface UseTaskFormOptions {
   /** null 表示新增 */
   task: Task | null;
+  /** 新增时的指定日期（YYYY-MM-DD）：从「本周负荷」点某天新增时带过来 */
+  initialDate?: string;
   onClose: () => void;
   onCreate: (input: NewTaskInput) => Promise<void>;
   /** expectedUpdatedAt 为打开表单时看到的版本，用于保存前的乐观并发校验 */
@@ -31,6 +38,7 @@ export interface UseTaskFormOptions {
  */
 export function useTaskForm({
   task,
+  initialDate,
   onClose,
   onCreate,
   onUpdate,
@@ -46,14 +54,17 @@ export function useTaskForm({
   const [title, setTitle] = useState(task?.title ?? '');
   const [type, setType] = useState<TaskType>(task?.type ?? 'homework');
   const [course, setCourse] = useState(task?.course ?? '');
-  const [deadline, setDeadline] = useState(
-    task
-      ? dayjs(task.deadline).format(DATETIME_INPUT_FORMAT)
-      : // 新增任务默认「今天 16:30」；今天 16:30 已过则顺延到明天 16:30
-        defaultNewTaskDeadline().format(DATETIME_INPUT_FORMAT),
-  );
-  // 自定义天数输入框（回车 / 点确认生效）
-  const [customDays, setCustomDays] = useState('');
+  const [deadline, setDeadline] = useState(() => {
+    if (task) return dayjs(task.deadline).format(DATETIME_INPUT_FORMAT);
+
+    // 新增：沿用上次点过的时刻（默认 16:30），日期默认今天、已过则顺延到明天。
+    // 从周视图「在这天新增」进来时，日期直接用用户点的那一天。
+    const { hour, minute } = readLastDeadlineTime();
+    const initial = initialDate
+      ? deadlineForDate(initialDate, hour, minute)
+      : defaultDeadlineAt(hour, minute);
+    return initial.format(DATETIME_INPUT_FORMAT);
+  });
   /**
    * 任务开始时间（发布 / 可得时间）。留空 = 保存时的当前时间。
    * 补记「几天前就发布、今天才记下」的任务时改到这里，
@@ -64,11 +75,9 @@ export function useTaskForm({
       ? dayjs(task.createdAt).format(DATETIME_INPUT_FORMAT)
       : '',
   );
-  const [daysError, setDaysError] = useState<string | undefined>(undefined);
-  // 最近一次快捷选择（用于标题解析覆盖时给提示）
-  const [quickPickLabel, setQuickPickLabel] = useState<string | null>(null);
+  // 是否刚手动点过日期条 / 时刻芯片：标题解析覆盖时用它决定要不要提示
+  const [manualPicked, setManualPicked] = useState(false);
   const [overrideNotice, setOverrideNotice] = useState<string | null>(null);
-  const [lastQuickDays, setLastQuickDays] = useState<number | null>(readLastQuickDays);
   const [hours, setHours] = useState(task ? String(task.estimatedHours) : '1');
   const [actualHours, setActualHours] = useState(
     task?.actualHours != null ? String(task.actualHours) : '',
@@ -101,11 +110,6 @@ export function useTaskForm({
   const deadlineIsPast = parsedDeadline.isValid() && !parsedDeadline.isAfter(dayjs());
   const showHistoricalHint = isEditingDone && deadlineIsPast && !errors.deadline;
 
-  // 当前选中的日期是否正好等于「今天 + N 天 16:30」，用于高亮快捷按钮
-  const activeQuickDay = QUICK_DAY_OPTIONS.find(
-    (days) => deadlineAfterDays(days).format(DATETIME_INPUT_FORMAT) === deadline,
-  );
-
   /** 统一写回 DDL；顺手清掉「必须是未来时间」的旧报错，避免改完还挂着红字 */
   const applyDeadline = (value: string) => {
     setDeadline(value);
@@ -117,22 +121,31 @@ export function useTaskForm({
     });
   };
 
-  /** 快捷天数：今天 + days 天，时刻强制 16:30；label 用于标题解析覆盖时提示用户 */
-  const applyDeadlineAfterDays = (days: number, label = `+${days}天`) => {
-    applyDeadline(deadlineAfterDays(days).format(DATETIME_INPUT_FORMAT));
-    setDaysError(undefined);
-    setQuickPickLabel(label);
+  /** 点日期条：只改日期，保留当前时刻（日期与时刻是两个独立选择） */
+  const applyDeadlineDate = (dateKey: string) => {
+    const current = dayjs(deadline);
+    const base = current.isValid() ? current : dayjs();
+    applyDeadline(
+      deadlineOnDate(dateKey, base.hour(), base.minute()).format(DATETIME_INPUT_FORMAT),
+    );
+    setManualPicked(true);
     setOverrideNotice(null);
-    if ((QUICK_DAY_OPTIONS as readonly number[]).includes(days)) {
-      setLastQuickDays(days);
-      writeLastQuickDays(days);
-    }
   };
 
-  /** 手动改时间：清掉快捷选择的记忆，避免后面误报「已覆盖」 */
+  /** 点时刻芯片：只改时刻，保留当前日期，并记住这次选择供下次新增沿用 */
+  const applyDeadlineTime = (hour: number, minute: number) => {
+    const current = dayjs(deadline);
+    const base = current.isValid() ? current : dayjs();
+    applyDeadline(base.hour(hour).minute(minute).second(0).format(DATETIME_INPUT_FORMAT));
+    writeLastDeadlineTime(hour, minute);
+    setManualPicked(true);
+    setOverrideNotice(null);
+  };
+
+  /** 手动改时间：清掉手动选择标记，避免后面误报「已覆盖」 */
   const handleDeadlineInput = (value: string) => {
     setDeadline(value);
-    setQuickPickLabel(null);
+    setManualPicked(false);
     setOverrideNotice(null);
   };
 
@@ -145,31 +158,6 @@ export function useTaskForm({
       delete next.startAt;
       return next;
     });
-  };
-
-  /** 自定义天数输入：只保留数字，手机上直接弹数字键盘，也省掉一半校验 */
-  const handleCustomDaysChange = (value: string) => {
-    setCustomDays(value.replace(/\D/g, ''));
-    setDaysError(undefined);
-  };
-
-  /** 自定义天数确认：只接受 1~365 的正整数 */
-  const handleCustomDaysConfirm = () => {
-    const text = customDays.trim();
-    if (!text) {
-      setDaysError('请输入天数');
-      return;
-    }
-    if (!/^\d+$/.test(text)) {
-      setDaysError('天数必须是正整数');
-      return;
-    }
-    const days = Number(text);
-    if (days < CUSTOM_DAYS_MIN || days > CUSTOM_DAYS_MAX) {
-      setDaysError(`天数需在 ${CUSTOM_DAYS_MIN}~${CUSTOM_DAYS_MAX} 之间`);
-      return;
-    }
-    applyDeadlineAfterDays(days, `+${days}天`);
   };
 
   /**
@@ -186,14 +174,15 @@ export function useTaskForm({
 
     const result = parseTaskText(value);
 
-    // 只有识别到日期/时间才覆盖 DDL，否则保留默认值（今天/明天 16:30）或用户手动选择
+    // 只有识别到日期/时间才覆盖 DDL，否则保留默认值或用户手动选择
     if (result.hasDate || result.hasTime) {
       setDeadline(dayjs(result.deadline).format(DATETIME_INPUT_FORMAT));
 
-      // 标题解析优先级最高：刚用过快捷按钮就被覆盖时，明确告知，避免用户以为按钮失灵
-      if (quickPickLabel) {
-        setOverrideNotice(`检测到标题包含时间，已覆盖快捷选择「${quickPickLabel}」`);
-        setQuickPickLabel(null);
+      // 标题解析优先级最高：刚点过日期条 / 时刻芯片就被覆盖时明确告知，
+      // 避免用户以为点选失灵
+      if (manualPicked) {
+        setOverrideNotice('检测到标题包含时间，已覆盖你手动选择的截止时间');
+        setManualPicked(false);
       }
     }
 
@@ -377,10 +366,7 @@ export function useTaskForm({
     course,
     deadline,
     startAt,
-    customDays,
-    daysError,
     overrideNotice,
-    lastQuickDays,
     hours,
     actualHours,
     priority,
@@ -391,7 +377,6 @@ export function useTaskForm({
     parsed,
     recognizedSomething,
     deadlineText,
-    activeQuickDay,
     showHistoricalHint,
     submitting,
     submitLock,
@@ -409,11 +394,10 @@ export function useTaskForm({
     setAdvancedOpen,
     setConfirmDelete,
     setConflict,
-    applyDeadlineAfterDays,
+    applyDeadlineDate,
+    applyDeadlineTime,
     handleDeadlineInput,
     handleStartAtInput,
-    handleCustomDaysChange,
-    handleCustomDaysConfirm,
     handleTitleChange,
     handleTitleBlur,
     addSubTask,

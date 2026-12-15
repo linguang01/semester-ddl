@@ -6,7 +6,7 @@ import { EmptyState } from './components/EmptyState';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { FocusOverlay } from './components/FocusOverlay';
 import { TodayView } from './components/TodayView';
-import { CalendarView } from './components/CalendarView';
+import { WeekLoadView } from './components/WeekLoadView';
 import { Toast, type Notify, type ToastMessage } from './components/Toast';
 import { SettingsIcon } from './components/icons';
 import { useDailySelection } from './hooks/useDailySelection';
@@ -28,10 +28,10 @@ import {
   sendFocusCompleteNotification,
 } from './utils/focusAlert';
 import { checkDdlNotifications, initDdlNotifications } from './utils/ddlNotify';
-import { isTaskDone } from './utils/taskDisplay';
+import { formatDeadline, isTaskDone } from './utils/taskDisplay';
 import type { Task } from './types';
 
-type SheetState = { mode: 'create' } | { mode: 'edit'; task: Task } | null;
+type SheetState = { mode: 'create'; initialDate?: string } | { mode: 'edit'; task: Task } | null;
 
 // 统计页含 ECharts（体积最大），懒加载：首次切到「统计」tab 时才下载图表库，
 // 主包不包含 ECharts，首屏更快、离线预缓存更小
@@ -54,6 +54,9 @@ const SubTaskSheet = lazy(() =>
 const StartTimeSheet = lazy(() =>
   import('./components/StartTimeSheet').then((module) => ({ default: module.StartTimeSheet })),
 );
+const PostponeSheet = lazy(() =>
+  import('./components/PostponeSheet').then((module) => ({ default: module.PostponeSheet })),
+);
 
 /** 各 tab 的头部标题与副标题（副标题依赖任务数/当天日期，用函数延迟计算） */
 const TAB_META: Record<
@@ -63,7 +66,7 @@ const TAB_META: Record<
   today: { title: '今天', subtitle: (_count, today) => dayjs(today).format('M月D日 ddd') },
   all: { title: '全部事项', subtitle: (count) => `共 ${count} 件 · 按 DDL 先后排序` },
   stats: { title: '统计', subtitle: () => '图表数据来自本地存储' },
-  calendar: { title: '日历', subtitle: () => '点日期查看当天 DDL' },
+  week: { title: '本周', subtitle: () => '哪天有空、哪天最重，点一天看当天事项' },
 };
 
 /**
@@ -120,6 +123,8 @@ export default function App() {
   const [subTaskId, setSubTaskId] = useState<string | null>(null);
   // 当前打开「调整开始时间」弹层的任务 id（同样存 id，跟随 tasks 实时刷新）
   const [startAtId, setStartAtId] = useState<string | null>(null);
+  // 当前打开「顺延 DDL」弹层的任务 id
+  const [postponeId, setPostponeId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [confirmState, setConfirmState] = useState<{
     message: string;
@@ -176,11 +181,22 @@ export default function App() {
   } = useFocusTimer();
   const focusTask = focusTaskId ? tasks.find((task) => task.id === focusTaskId) : undefined;
 
-  const openCreate = useCallback(() => setSheet({ mode: 'create' }), []);
+  const openCreate = useCallback(() => {
+    setPostponeId(null);
+    setSheet({ mode: 'create' });
+  }, []);
+  // 从「本周负荷」点某天新增：把日期带进表单，省掉进去再选一遍
+  const openCreateOnDate = useCallback((dateKey: string) => {
+    setSubTaskId(null);
+    setStartAtId(null);
+    setPostponeId(null);
+    setSheet({ mode: 'create', initialDate: dateKey });
+  }, []);
   // 进入编辑时同时关闭子任务弹窗，避免两层弹窗叠加
   const openEdit = useCallback((task: Task) => {
     setSubTaskId(null);
     setStartAtId(null);
+    setPostponeId(null);
     setSheet({ mode: 'edit', task });
   }, []);
   const closeSheet = useCallback(() => setSheet(null), []);
@@ -195,15 +211,26 @@ export default function App() {
   const openStartAt = useCallback((task: Task) => {
     setSubTaskId(null);
     setSheet(null);
+    setPostponeId(null);
     setStartAtId(task.id);
   }, []);
   const closeStartAt = useCallback(() => setStartAtId(null), []);
 
+  // 卡片上点「顺延到…」：单独一个只含日期条 / 时刻芯片的弹层
+  const openPostpone = useCallback((task: Task) => {
+    setSubTaskId(null);
+    setStartAtId(null);
+    setSheet(null);
+    setPostponeId(task.id);
+  }, []);
+  const closePostpone = useCallback(() => setPostponeId(null), []);
+
   // 子任务弹窗的目标任务：从实时 tasks 里按 id 取，避免持有过期引用
   const subTaskTarget = subTaskId ? tasks.find((task) => task.id === subTaskId) : undefined;
   const startAtTarget = startAtId ? tasks.find((task) => task.id === startAtId) : undefined;
+  const postponeTarget = postponeId ? tasks.find((task) => task.id === postponeId) : undefined;
 
-  // 每分钟检查一次日期是否跨天；跨天则更新 today（今日三件事/日历会随之重订阅）
+  // 每分钟检查一次日期是否跨天；跨天则更新 today（今日三件事 / 本周负荷会随之重算）
   useEffect(() => {
     const timer = window.setInterval(() => {
       setToday((prev) => {
@@ -306,6 +333,7 @@ export default function App() {
               onToggle={actions.handleToggle}
               onOpenSubtasks={openSubtasks}
               onAdjustStart={openStartAt}
+              onPostpone={openPostpone}
             />
           ) : tab === 'stats' ? (
             <Suspense
@@ -317,13 +345,15 @@ export default function App() {
             >
               <StatsView tasks={tasks} isDark={theme.isDark} today={today} />
             </Suspense>
-          ) : tab === 'calendar' ? (
-            <CalendarView
+          ) : tab === 'week' ? (
+            <WeekLoadView
               tasks={tasks}
               today={today}
               onEdit={openEdit}
               onToggle={actions.handleToggle}
               onOpenSubtasks={openSubtasks}
+              onCreateOnDate={openCreateOnDate}
+              onPostpone={openPostpone}
             />
           ) : (
             <TodayView
@@ -347,6 +377,7 @@ export default function App() {
         <Suspense fallback={null}>
           <TaskFormSheet
             task={sheet.mode === 'edit' ? sheet.task : null}
+            initialDate={sheet.mode === 'create' ? sheet.initialDate : undefined}
             onClose={closeSheet}
             onCreate={actions.handleCreate}
             onUpdate={actions.handleUpdate}
@@ -382,6 +413,24 @@ export default function App() {
                 startAtTarget.updatedAt,
               )
             }
+          />
+        </Suspense>
+      )}
+
+      {postponeTarget && (
+        <Suspense fallback={null}>
+          <PostponeSheet
+            task={postponeTarget}
+            onClose={closePostpone}
+            onSave={async (deadlineIso) => {
+              // 带版本号做乐观并发校验：期间被其他设备改过就报错，不静默覆盖
+              await actions.handleUpdate(
+                postponeTarget.id,
+                { deadline: deadlineIso },
+                postponeTarget.updatedAt,
+              );
+              notify(`已顺延到 ${formatDeadline(deadlineIso)}`, 'success');
+            }}
           />
         </Suspense>
       )}

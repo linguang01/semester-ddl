@@ -2,17 +2,23 @@ import { PRIORITY_LABEL, TASK_PRIORITIES, TASK_TYPES, TYPE_LABEL } from '../../u
 import { MAX_TASK_HOURS, MIN_TASK_HOURS } from '../../utils/taskLimits';
 import { XIcon } from '../icons';
 import type { TaskFormController } from './useTaskForm';
-import { DAYS_INPUT_CLASS, INPUT_CLASS, QUICK_BTN_CLASS, SUB_INPUT_CLASS } from './constants';
-import { QuickDayButtons } from './QuickDayButtons';
+import { INPUT_CLASS, SUB_INPUT_CLASS } from './constants';
+import { DeadlinePicker } from './DeadlinePicker';
 
 interface AdvancedFieldsProps {
   form: TaskFormController;
   /** 历史课程名，点一下就能填，省掉每次手敲「高等数学」 */
   courseOptions: string[];
+  /**
+   * 是否显示日期条 / 时刻芯片。
+   * 编辑模式在这里显示；新增模式顶部 SmartTitleSection 已经有一套，
+   * 同一个弹层里铺两套只会让人犹豫点哪个。
+   */
+  showDeadlinePicker: boolean;
 }
 
 /** 高级字段区：类型 / 课程 / 精确时间 / 耗时 / 优先级 / 子任务 */
-export function AdvancedFields({ form, courseOptions }: AdvancedFieldsProps) {
+export function AdvancedFields({ form, courseOptions, showDeadlinePicker }: AdvancedFieldsProps) {
   return (
     <>
       <div className="mt-4">
@@ -86,56 +92,19 @@ export function AdvancedFields({ form, courseOptions }: AdvancedFieldsProps) {
         />
       </label>
 
-      {/* 快捷截止时间：今天 +N 天的 16:30 */}
-      <QuickDayButtons
-        activeQuickDay={form.activeQuickDay}
-        lastQuickDays={form.lastQuickDays}
-        onPick={form.applyDeadlineAfterDays}
-      />
-
-      {/* 自定义天数：回车或点确认，统一算成「今天 +N 天 16:30」 */}
-      <div className="mt-2 flex items-center gap-2">
-        <input
-          id="task-custom-days"
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          maxLength={3}
-          value={form.customDays}
-          onChange={(event) => form.handleCustomDaysChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              // 关键：阻止回车触发外层 form 提交
-              event.preventDefault();
-              form.handleCustomDaysConfirm();
-            }
-          }}
-          placeholder="输入天数(如6)"
-          aria-label="自定义截止天数"
-          aria-invalid={Boolean(form.daysError)}
-          className={DAYS_INPUT_CLASS}
-        />
-        <button
-          type="button"
-          onClick={form.handleCustomDaysConfirm}
-          disabled={!form.customDays.trim()}
-          className={`${QUICK_BTN_CLASS} shrink-0 border border-slate-200 px-3 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600`}
-        >
-          确认
-        </button>
-      </div>
-      {form.daysError && <p className="mt-1 text-xs text-rose-600">{form.daysError}</p>}
-      {form.overrideNotice && (
-        <p
-          role="status"
-          className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-xs leading-relaxed text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
-        >
-          {form.overrideNotice}
-        </p>
+      {/* 日期条 + 时刻芯片：点一下就改，不需要先展开任何东西 */}
+      {showDeadlinePicker && (
+        <>
+          <DeadlinePicker
+            value={form.deadline}
+            onPickDate={form.applyDeadlineDate}
+            onPickTime={form.applyDeadlineTime}
+          />
+          <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">
+            点日子只改日期、点时刻只改时间；更远的日期或精确到分钟，用上面的输入框。
+          </p>
+        </>
       )}
-      <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">
-        快捷设置一律取「今天 + N 天」的 16:30，会覆盖上方手动选择的时间。
-      </p>
       {form.errors.deadline && <p className="mt-1 text-xs text-rose-600">{form.errors.deadline}</p>}
       {form.showHistoricalHint && (
         <p className="mt-1 rounded-lg bg-amber-50 px-2.5 py-2 text-xs leading-relaxed text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">

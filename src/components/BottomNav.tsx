@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { CalendarIcon, ChartIcon, ListIcon, PlusIcon, SunIcon } from './icons';
 
-export type TabKey = 'all' | 'today' | 'stats' | 'calendar';
+export type TabKey = 'all' | 'today' | 'stats' | 'week';
 
 interface BottomNavProps {
   active: TabKey;
@@ -51,16 +51,16 @@ export const BottomNav = memo(function BottomNav({ active, onChange, onCreate }:
 
         <button
           type="button"
-          onClick={() => onChange('calendar')}
-          aria-current={active === 'calendar' ? 'page' : undefined}
+          onClick={() => onChange('week')}
+          aria-current={active === 'week' ? 'page' : undefined}
           className={`flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${
-            active === 'calendar'
+            active === 'week'
               ? 'text-indigo-600 dark:text-indigo-400'
               : 'text-slate-400 dark:text-slate-500'
           }`}
         >
           <CalendarIcon className="h-[22px] w-[22px]" />
-          日历
+          本周
         </button>
 
         <button

@@ -36,6 +36,8 @@ interface AllTasksViewProps {
   onOpenSubtasks: (task: Task) => void;
   /** 点卡片上的「发布 X」：快速调整开始时间 */
   onAdjustStart: (task: Task) => void;
+  /** 逾期事项的顺延入口：给一个动作，而不是只标红 */
+  onPostpone: (task: Task) => void;
 }
 
 export const AllTasksView = memo(function AllTasksView({
@@ -45,6 +47,7 @@ export const AllTasksView = memo(function AllTasksView({
   onToggle,
   onOpenSubtasks,
   onAdjustStart,
+  onPostpone,
 }: AllTasksViewProps) {
   const [status, setStatus] = useState<StatusFilter>('all');
   const [type, setType] = useState<TypeFilter>('all');
@@ -269,6 +272,18 @@ export const AllTasksView = memo(function AllTasksView({
                       showPublish
                       onAdjustStart={() => onAdjustStart(task)}
                     />
+
+                    {/* 逾期：给下一步动作，而不是只靠红色催人 */}
+                    {overdue && (
+                      <button
+                        type="button"
+                        onClick={() => onPostpone(task)}
+                        aria-label={`顺延「${task.title}」的截止时间`}
+                        className="mt-1.5 inline-flex h-8 items-center rounded-lg bg-rose-100 px-2.5 text-xs font-medium text-rose-700 transition hover:bg-rose-200 active:scale-[0.98] dark:bg-rose-500/20 dark:text-rose-300 dark:hover:bg-rose-500/30"
+                      >
+                        顺延到…
+                      </button>
+                    )}
 
                     {hasSubTasks && (
                       <button

@@ -14,19 +14,43 @@ export function atDefaultDeadline(base: dayjs.Dayjs = dayjs()): dayjs.Dayjs {
   return base.hour(DEFAULT_DEADLINE_HOUR).minute(DEFAULT_DEADLINE_MINUTE).second(0).millisecond(0);
 }
 
-/** 今天 + days 天的 16:30（快捷按钮与自定义天数共用同一套计算） */
-export function deadlineAfterDays(days: number, from: dayjs.Dayjs = dayjs()): dayjs.Dayjs {
-  return atDefaultDeadline(from.startOf('day').add(days, 'day'));
+/** 把某一天（YYYY-MM-DD）对齐到指定时刻 */
+export function deadlineOnDate(dateKey: string, hour: number, minute: number): dayjs.Dayjs {
+  return dayjs(dateKey).hour(hour).minute(minute).second(0).millisecond(0);
 }
 
 /**
- * 新增任务的默认截止时间：今天 16:30。
- * 打开表单时若今天 16:30 已过（比如 17:00 才建任务），顺延到明天 16:30，
- * 否则默认值本身就是过去时间，用户一保存就被「DDL 必须是未来时间」拦住。
+ * 指定日期 + 偏好时刻得到截止时间。
+ *
+ * 唯一要特殊处理的是「今天」：18:00 打开表单点「今天」时，默认的 16:30 已经过去，
+ * 直接落库会被「DDL 必须是未来时间」拦住。这里先退到当天 23:59，仍不够就退到明天 16:30。
+ * 其它日期（尤其是过去的日期）原样返回，交给表单校验明确报错，而不是偷偷改日子。
  */
-export function defaultNewTaskDeadline(now: dayjs.Dayjs = dayjs()): dayjs.Dayjs {
-  const today = atDefaultDeadline(now);
-  return today.isAfter(now) ? today : atDefaultDeadline(now.add(1, 'day'));
+export function deadlineForDate(
+  dateKey: string,
+  hour: number,
+  minute: number,
+  now: dayjs.Dayjs = dayjs(),
+): dayjs.Dayjs {
+  const target = deadlineOnDate(dateKey, hour, minute);
+  if (target.isAfter(now)) return target;
+  if (!dayjs(dateKey).isSame(now, 'day')) return target;
+
+  const lateToday = deadlineOnDate(dateKey, 23, 59);
+  return lateToday.isAfter(now) ? lateToday : atDefaultDeadline(now.add(1, 'day'));
+}
+
+/**
+ * 新增任务的默认截止时间：今天 hour:minute；已过则顺延到明天同一时刻。
+ * 时刻由「上次用过的截止时刻」传入：23:59 交作业的人不必每次重新改。
+ */
+export function defaultDeadlineAt(
+  hour: number = DEFAULT_DEADLINE_HOUR,
+  minute: number = DEFAULT_DEADLINE_MINUTE,
+  now: dayjs.Dayjs = dayjs(),
+): dayjs.Dayjs {
+  const today = deadlineOnDate(now.format(DATE_KEY_FORMAT), hour, minute);
+  return today.isAfter(now) ? today : today.add(1, 'day');
 }
 
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;

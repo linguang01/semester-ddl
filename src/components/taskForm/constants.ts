@@ -9,19 +9,19 @@ export const SUB_INPUT_CLASS =
 export const CHIP_CLASS =
   'inline-flex items-center rounded-md bg-white px-2 py-1 text-slate-600 shadow-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700';
 
-/** 快捷天数按钮：今天 +N 天的 16:30 */
-export const QUICK_DAY_OPTIONS = [1, 3, 7] as const;
+/** 日期条展示的天数：今天起 14 天，可横向滑动；更远的日期走「精确时间」输入框 */
+export const DATE_RAIL_DAYS = 14;
 
-/** 自定义天数允许范围（下限 1 天，避免落到「今天 16:30 已过」的过去时间） */
-export const CUSTOM_DAYS_MIN = 1;
-export const CUSTOM_DAYS_MAX = 365;
-
-/** 快捷按钮 / 天数输入框的统一样式 */
-export const QUICK_BTN_CLASS =
-  'h-10 rounded-xl text-xs font-medium transition active:scale-[0.98] disabled:opacity-40';
-
-export const DAYS_INPUT_CLASS =
-  'h-10 w-full min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-500 dark:focus:bg-slate-800 dark:focus:ring-indigo-500/20';
+/**
+ * 截止时刻快捷芯片：16:30 上课前 / 23:59 当晚 / 08:00 次日上课前。
+ * 时刻必须和日期分开选 —— 原来的「+N 天」把两者焊死在 16:30，
+ * 想要「3 天后 23:59」反而比手输还慢。
+ */
+export const QUICK_TIME_OPTIONS = [
+  { hour: 16, minute: 30 },
+  { hour: 23, minute: 59 },
+  { hour: 8, minute: 0 },
+] as const;
 
 /** 表单字段校验报错 */
 export interface FormErrors {
